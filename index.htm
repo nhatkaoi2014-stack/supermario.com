@@ -1,0 +1,229 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Mario Ultimate: Hard Mode & Lucky Edition</title>
+    <style>
+        body { margin: 0; background: #000; color: white; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; overflow: hidden; touch-action: none; display: flex; flex-direction: column; align-items: center; }
+        .ui-bar { width: 100%; max-width: 800px; display: flex; justify-content: space-between; padding: 10px 20px; font-size: 18px; font-weight: bold; background: #222; border-bottom: 4px solid #444; z-index: 10; box-sizing: border-box; }
+        #game-container { position: relative; width: 100%; max-width: 800px; aspect-ratio: 2/1; border: 3px solid #fff; background: #5c94fc; overflow: hidden; box-shadow: 0 0 20px rgba(0,0,0,0.5); }
+        canvas { width: 100%; height: 100%; display: block; }
+        #start-menu { position: absolute; inset: 0; background: rgba(0,0,0,0.85); display: flex; flex-direction: column; justify-content: center; align-items: center; z-index: 100; text-align: center; }
+        .btn-start { margin-top: 20px; padding: 15px 45px; font-size: 24px; background: #e67e22; color: white; border: none; border-radius: 50px; cursor: pointer; font-weight: bold; box-shadow: 0 5px #d35400; transition: 0.2s; }
+        .btn-start:active { transform: translateY(3px); box-shadow: 0 2px #d35400; }
+        #touch-controls { position: fixed; bottom: 20px; left: 0; right: 0; display: flex; justify-content: space-between; padding: 0 25px; pointer-events: none; z-index: 50; }
+        .control-group { display: flex; gap: 15px; pointer-events: auto; }
+        .btn-ui { width: 75px; height: 75px; background: rgba(255,255,255,0.2); border: 3px solid #fff; border-radius: 50%; display: flex; justify-content: center; align-items: center; user-select: none; font-size: 32px; color: white; font-weight: bold; -webkit-tap-highlight-color: transparent; }
+        .btn-ui:active { background: rgba(255,255,255,0.5); }
+    </style>
+</head>
+<body>
+
+    <div class="ui-bar">
+        <div>❤️ <span id="lives-txt">3</span></div>
+        <div>⏱️ <span id="timer-txt">300</span></div>
+        <div id="status-txt" style="color:#f1c40f">MÀN 1</div>
+        <div>🏆 <span id="sc-txt">0</span></div>
+    </div>
+    
+    <div id="game-container">
+        <div id="start-menu">
+            <h1 style="color:#ffcc00; margin:0; font-size: 40px;">MARIO ULTIMATE</h1>
+            <p style="color:#eee; margin: 10px 0;">Lucky Block Cực Thấp | 4 Quái/Map | 300s</p>
+            <button class="btn-start" onclick="startGame()">BẮT ĐẦU CHƠI</button>
+        </div>
+        <canvas id="gameCanvas" width="800" height="400"></canvas>
+    </div>
+
+    <div id="touch-controls">
+        <div class="control-group">
+            <div class="btn-ui" id="btn-left">←</div>
+            <div class="btn-ui" id="btn-right">→</div>
+        </div>
+        <div class="control-group">
+            <div class="btn-ui" id="btn-fire" style="background:rgba(231,76,60,0.5)">F</div>
+            <div class="btn-ui" id="btn-jump">↑</div>
+        </div>
+    </div>
+
+<script>
+const canvas = document.getElementById('gameCanvas');
+const ctx = canvas.getContext('2d');
+
+let gameActive = false, score = 0, lives = 3, currentLvl = 0, cameraX = 0, keys = {}, bullets = [], bossFire = [];
+let timeLeft = 300, timerInterval;
+
+let mario = { x: 60, y: 100, width: 32, height: 32, velX: 0, velY: 0, speed: 5.5, jumpStrength: -13.5, grounded: false, isBig: false, invincible: 0 };
+let boss = { x: 2850, y: 280, w: 80, h: 80, hp: 15, alive: false, lastShot: 0 };
+
+// Dữ liệu Map: Đã rải 4 quái/map và Lucky Block cực thấp
+const levelData = [
+    { bg: '#5c94fc', block: '#d35400', width: 2000, goal: 1900, platforms: [{x:0, y:360, w:1150, h:40}, {x:1250, y:360, w:800, h:40}], lucky: [{x:400, y:250, type:'mushroom'}], pipes: [{x:700, h:70, plant:true}], enemies: [{x:500, y:330, speed:-2}, {x:850, y:330, speed:-2.5}, {x:1400, y:330, speed:-2}, {x:1700, y:330, speed:-3}] },
+    { bg: '#2c3e50', block: '#34495e', width: 2200, goal: 2100, platforms: [{x:0, y:360, w:850, h:40}, {x:950, y:280, w:200, h:30}, {x:1200, y:360, w:1000, h:40}], lucky: [{x:500, y:220, type:'mushroom'}], pipes: [{x:1450, h:80, plant:true}], enemies: [{x:600, y:330, speed:-3}, {x:1100, y:330, speed:3}, {x:1300, y:330, speed:-3.5}, {x:1800, y:330, speed:-4}] },
+    { bg: '#f39c12', block: '#e67e22', width: 2500, goal: 2400, platforms: [{x:0, y:360, w:1050, h:40}, {x:1150, y:260, w:250, h:30}, {x:1450, y:360, w:1100, h:40}], lucky: [{x:400, y:180, type:'mushroom'}], pipes: [{x:1800, h:70, plant:true}], enemies: [{x:600, y:330, speed:4}, {x:1000, y:330, speed:-4}, {x:1600, y:330, speed:5}, {x:2200, y:330, speed:-5}] },
+    { bg: '#27ae60', block: '#1e8449', width: 2800, goal: 2700, platforms: [{x:0, y:360, w:700, h:40}, {x:800, y:300, w:250, h:30}, {x:1100, y:360, w:450, h:40}, {x:1650, y:260, w:250, h:30}, {x:2000, y:360, w:800, h:40}], lucky: [{x:850, y:200, type:'1up'}], pipes: [{x:450, h:90, plant:true}, {x:1300, h:70, plant:true}], enemies: [{x:500, y:330, speed:-5}, {x:1400, y:330, speed:-5}, {x:2200, y:330, speed:-6}, {x:2600, y:330, speed:-7}] },
+    { bg: '#1a1a1a', block: '#c0392b', width: 3200, goal: 3100, platforms: [{x:0, y:360, w:2700, h:40}, {x:2800, y:360, w:500, h:40}], lucky: [{x:1400, y:250, type:'1up'}], pipes: [{x:800, h:80, plant:true}], enemies: [{x:600, y:330, speed:3}, {x:1200, y:330, speed:3}, {x:1800, y:330, speed:3}], isBoss: true }
+];
+
+let currentMap;
+
+function startTimer() {
+    clearInterval(timerInterval);
+    timerInterval = setInterval(() => {
+        if(gameActive) {
+            timeLeft--;
+            document.getElementById('timer-txt').innerText = timeLeft;
+            if(timeLeft <= 0) respawn();
+        }
+    }, 1000);
+}
+
+function startGame() { 
+    document.getElementById('start-menu').style.display = 'none'; 
+    gameActive = true; score = 0; lives = 3;
+    loadLevel(0, true); 
+    startTimer();
+    update(); 
+}
+
+function loadLevel(idx, resetState) {
+    if(idx >= levelData.length) { 
+        clearInterval(timerInterval);
+        alert("XUẤT SẮC! CHIẾN THẮNG CUỐI CÙNG VỚI " + score + " ĐIỂM!"); 
+        location.reload(); 
+        return; 
+    }
+    currentLvl = idx;
+    currentMap = JSON.parse(JSON.stringify(levelData[idx])); 
+    mario.x = 60; mario.y = 100; mario.velX = 0; mario.velY = 0; cameraX = 0;
+    bullets = []; bossFire = [];
+    if(resetState) { mario.isBig = false; mario.height = 32; } 
+    boss.alive = !!currentMap.isBoss; boss.hp = 15;
+    document.getElementById('status-txt').innerText = "MÀN " + (idx + 1);
+    timeLeft = 300;
+}
+
+function respawn() {
+    lives--;
+    if(lives <= 0) {
+        gameActive = false;
+        alert("GAME OVER! BẠN ĐÃ HẾT MẠNG.");
+        location.reload();
+    } else {
+        mario.x = 60; mario.y = 100; mario.velX = 0; mario.velY = 0;
+        mario.invincible = 120;
+        timeLeft = 300; // Reset lại 300s khi hồi sinh
+        bossFire = []; 
+        cameraX = 0;
+    }
+}
+
+function update() {
+    if(!gameActive) return;
+    if (mario.invincible > 0) mario.invincible--;
+    
+    // Điều khiển
+    if (keys['ArrowRight'] || keys['right']) mario.velX = mario.speed;
+    else if (keys['ArrowLeft'] || keys['left']) mario.velX = -mario.speed;
+    else mario.velX *= 0.8;
+    if ((keys['Space'] || keys['jump']) && mario.grounded) { mario.velY = mario.jumpStrength; mario.grounded = false; }
+
+    mario.velY += 0.8; mario.x += mario.velX; mario.y += mario.velY;
+    if(mario.x > 400 && mario.x < currentMap.width - 400) cameraX = mario.x - 400;
+
+    mario.grounded = false;
+    currentMap.platforms.forEach(p => checkRectColl(mario, p));
+    currentMap.lucky.forEach((lb, i) => { if(!lb.used) checkRectColl(mario, {x:lb.x, y:lb.y, w:32, h:32}, true, i); });
+    
+    currentMap.pipes.forEach(p => {
+        checkRectColl(mario, {x:p.x, y:360-p.h, w:60, h:p.h});
+        if(p.plant && checkSimpleColl(mario, {x:p.x+15, y:360-p.h + Math.sin(Date.now()/500)*45, w:30, h:30})) hit();
+    });
+
+    currentMap.enemies.forEach(en => {
+        if(en.alive === false) return;
+        en.x += en.speed || 0; if(en.x < 0 || en.x > currentMap.width) en.speed *= -1;
+        if(checkSimpleColl(mario, {x:en.x, y:en.y, w:30, h:30})) {
+            if(mario.velY > 0 && mario.y + mario.height < en.y + 15) { en.alive = false; mario.velY = -10; score += 100; }
+            else hit();
+        }
+    });
+
+    if(boss.alive) {
+        if(Date.now() - boss.lastShot > 1400) { bossFire.push({x: boss.x, y: boss.y + 30, speed: -6}); boss.lastShot = Date.now(); }
+        if(checkSimpleColl(mario, boss)) {
+            if(mario.velY > 0 && mario.y + mario.height < boss.y + 20) { boss.hp--; mario.velY = -12; } else hit();
+        }
+        if(boss.hp <= 0) boss.alive = false;
+    }
+
+    // FIX: Xử lý đạn boss và hồi sinh chuẩn
+    for(let i = bossFire.length - 1; i >= 0; i--) {
+        bossFire[i].x += bossFire[i].speed;
+        if(checkSimpleColl(mario, {x:bossFire[i].x, y:bossFire[i].y, w:20, h:20})) {
+            hit(); bossFire.splice(i, 1);
+        } else if(bossFire[i].x < cameraX - 50) bossFire.splice(i, 1);
+    }
+
+    bullets.forEach((b, i) => {
+        b.x += 12;
+        if(boss.alive && checkSimpleColl(b, boss)) { boss.hp--; bullets.splice(i, 1); }
+        currentMap.enemies.forEach(en => { if(en.alive !== false && checkSimpleColl(b, {x:en.x, y:en.y, w:30, h:30})) { en.alive = false; bullets.splice(i, 1); } });
+    });
+
+    if(mario.x > currentMap.goal && (!boss.alive || !currentMap.isBoss)) {
+        score += (timeLeft * 10);
+        loadLevel(currentLvl + 1, false);
+    }
+    if(mario.y > 450) respawn();
+
+    document.getElementById('lives-txt').innerText = lives;
+    document.getElementById('sc-txt').innerText = score;
+    draw(); requestAnimationFrame(update);
+}
+
+function checkRectColl(p, obj, isLucky, idx) {
+    let ow = obj.w || 32, oh = obj.h || 32;
+    if (p.x < obj.x + ow && p.x + p.width > obj.x && p.y < obj.y + oh && p.y + p.height > obj.y) {
+        let ox = Math.min(p.x + p.width - obj.x, obj.x + ow - p.x), oy = Math.min(p.y + p.height - obj.y, obj.y + oh - p.y);
+        if (ox > oy) {
+            if (p.velY > 0 && p.y < obj.y) { p.y = obj.y - p.height; p.velY = 0; p.grounded = true; }
+            else if (p.velY < 0 && p.y > obj.y) { p.y = obj.y + oh; p.velY = 1; if(isLucky) { currentMap.lucky[idx].used = true; if(currentMap.lucky[idx].type === 'mushroom') { if(!mario.isBig){mario.isBig = true; mario.height = 48; mario.y -= 16;} } else lives++; } }
+        } else { if (p.x < obj.x) p.x = obj.x - p.width; else p.x = obj.x + ow; }
+    }
+}
+function checkSimpleColl(a, b) { return a.x < b.x + (b.w||30) && a.x + (a.width||12) > b.x && a.y < b.y + (b.h||30) && a.y + (a.height||12) > b.y; }
+
+function hit() { 
+    if(mario.invincible > 0) return; 
+    if(mario.isBig) { mario.isBig = false; mario.height = 32; mario.invincible = 120; } 
+    else { respawn(); }
+}
+
+function draw() {
+    ctx.clearRect(0,0,800,400); ctx.save(); ctx.translate(-cameraX, 0);
+    ctx.fillStyle = currentMap.bg; ctx.fillRect(cameraX, 0, 800, 400);
+    ctx.fillStyle = currentMap.block; currentMap.platforms.forEach(p => ctx.fillRect(p.x, p.y, p.w, p.h));
+    currentMap.lucky.forEach(lb => { ctx.fillStyle = lb.used ? "#555" : (lb.type==='1up'?'#2ecc71':'#f1c40f'); ctx.fillRect(lb.x, lb.y, 32, 32); });
+    currentMap.pipes.forEach(p => { ctx.fillStyle = "#27ae60"; ctx.fillRect(p.x, 360-p.h, 60, p.h); if(p.plant) { ctx.fillStyle = "#e74c3c"; ctx.fillRect(p.x+15, 360-p.h + Math.sin(Date.now()/500)*45, 30, 30); } });
+    currentMap.enemies.forEach(en => { if(en.alive !== false) { ctx.fillStyle = "#9b59b6"; ctx.fillRect(en.x, en.y, 30, 30); } });
+    if(boss.alive) { ctx.fillStyle = "#27ae60"; ctx.fillRect(boss.x, boss.y, boss.w, boss.h); ctx.fillStyle="red"; ctx.fillRect(boss.x-10, boss.y+10, 20, 20); }
+    bossFire.forEach(f => { ctx.fillStyle = "red"; ctx.beginPath(); ctx.arc(f.x, f.y, 10, 0, Math.PI*2); ctx.fill(); });
+    if (!(mario.invincible % 10 > 5)) { ctx.fillStyle = mario.isBig ? "#e67e22" : "#ff7675"; ctx.fillRect(mario.x, mario.y, mario.width, mario.height); }
+    ctx.fillStyle = "yellow"; bullets.forEach(b => ctx.fillRect(b.x, b.y, 10, 10));
+    ctx.fillStyle = "white"; ctx.fillRect(currentMap.goal, 100, 10, 260);
+    ctx.restore();
+}
+
+const setupBtn = (id, k) => { 
+    const btn = document.getElementById(id);
+    btn.addEventListener("touchstart", (e) => { e.preventDefault(); keys[k] = true; if(k==='fire'&&mario.isBig) bullets.push({x:mario.x+32, y:mario.y+15}); }); 
+    btn.addEventListener("touchend", (e) => { e.preventDefault(); keys[k] = false; }); 
+};
+setupBtn("btn-left", "left"); setupBtn("btn-right", "right"); setupBtn("btn-jump", "jump"); setupBtn("btn-fire", "fire");
+window.addEventListener("keydown", e => { keys[e.code] = true; if(e.code==='KeyF'&&mario.isBig) bullets.push({x:mario.x+32, y:mario.y+15}); });
+window.addEventListener("keyup", e => keys[e.code] = false);
+</script>
+</body>
+</html>
